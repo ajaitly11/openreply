@@ -67,9 +67,9 @@ function errMessage(error: unknown): string {
 }
 
 /** One reconciliation pass across every active campaign. */
-export async function reconcileComments(): Promise<void> {
+export async function reconcileComments(campaignIds?: string[]): Promise<void> {
   const automations = await prisma.automation.findMany({
-    where: { isActive: true },
+    where: { isActive: true, ...(campaignIds ? { id: { in: campaignIds } } : {}) },
     select: {
       id: true,
       name: true,

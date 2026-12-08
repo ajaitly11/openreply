@@ -1,8 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import Sidebar from "@/components/sidebar";
 import TopBar from "@/components/top-bar";
+
+const subscribeToFrame = () => () => {};
+const isInFrame = () => window.self !== window.top;
+const isServerRender = () => false;
 
 interface DashboardShellProps {
   children: React.ReactNode;
@@ -17,12 +21,13 @@ export default function DashboardShell({
   instagramUsername,
   instagramAccountCount,
 }: DashboardShellProps) {
+  const embedded = useSyncExternalStore(subscribeToFrame, isInFrame, isServerRender);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
     // h-dvh, not h-screen: on mobile browsers the URL bar eats into 100vh, which
     // would push the composer and pagination controls below the fold.
-    <div className="flex h-dvh overflow-hidden bg-background">
+    <div className={`flex h-dvh overflow-hidden bg-background ${embedded ? "desk-embedded" : ""}`}>
       <Sidebar
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}

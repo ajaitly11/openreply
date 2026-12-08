@@ -23,8 +23,8 @@ const POLL_MS = 12_000;
 // background. The Instagram Conversations API is slow (often several seconds),
 // so this is what makes the inbox feel fast after the first load.
 const CACHE_MAX_AGE_MS = 60_000;
-const convCacheKey = (accountId: string) => `inbox:convs:${accountId}`;
-const msgCacheKey = (conversationId: string) => `inbox:msgs:${conversationId}`;
+const convCacheKey = (accountId: string) => `inbox:convs:v2:${accountId}`;
+const msgCacheKey = (conversationId: string) => `inbox:msgs:v2:${conversationId}`;
 
 function formatTime(iso: string | null, locale: Locale): string {
   if (!iso) return "";
@@ -377,7 +377,7 @@ export default function InboxPage() {
                             : "bg-surface text-foreground border border-border"
                         }`}
                       >
-                        <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                        <p className="whitespace-pre-wrap break-words">{m.text || t("(no text)")}</p>
                         <p
                           className={`mt-1 text-[10px] ${
                             m.fromMe ? "text-white/70" : "text-zinc-500"

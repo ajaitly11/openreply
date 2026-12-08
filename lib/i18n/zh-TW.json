@@ -1,4 +1,11 @@
 {
+  "Copy the code from your email and enter it in OpenReply.": "複製電子郵件中的驗證碼，並在 OpenReply 輸入。",
+  "Email me a sign-in code": "寄送登入驗證碼",
+  "A sign-in code was sent to your email.": "登入驗證碼已寄到你的電子郵件。",
+  "Copy the sign-in code from your email, then return here to paste it.": "複製電子郵件中的登入驗證碼，再回到這裡貼上。",
+  "Sign-in code": "登入驗證碼",
+  "Enter your email and the full code.": "請輸入電子郵件地址和完整的驗證碼。",
+  "Sign in": "登入",
   " (capped at {count})": "（最多顯示 {count} 則）",
   "% CTR": "% 點擊率",
   "(no text)": "（無文字內容）",

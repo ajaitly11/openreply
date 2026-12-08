@@ -72,3 +72,11 @@ export async function getConversationMessages({
           : undefined,
   }));
 }
+
+// Meta returns button replies as template attachments with no message field.
+export function getInboxMessageText(message: meta.InstagramMessage): string {
+  return message.message || (message.attachments?.data ?? [])
+    .flatMap(({ generic_template }) => generic_template ? [generic_template.title, generic_template.subtitle] : [])
+    .filter(Boolean)
+    .join("\n");
+}

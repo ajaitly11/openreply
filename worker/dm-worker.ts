@@ -33,16 +33,32 @@ const heartbeatTimer = setInterval(() => void heartbeat(), HEARTBEAT_INTERVAL_MS
 
 async function poll() {
   try {
-    const attached = await attachPendingNextReels();
-    if (attached.bound > 0 || attached.failedAccounts > 0) {
-      console.log("[DM Worker] Next-reel attachment:", attached);
-    }
     await reconcileComments();
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
     console.error("[DM Worker] Comment reconciliation failed:", message);
   }
 }
+
+let checkingNextReels = false;
+async function checkNextReels() {
+  if (checkingNextReels) return;
+  checkingNextReels = true;
+  try {
+    const result = await attachPendingNextReels();
+    if (result.bound) await reconcileComments(result.boundIds);
+    if (result.bound || result.failedAccounts) {
+      console.log("[DM Worker] Next-reel attachment:", result);
+    }
+  } catch (error) {
+    console.error("[DM Worker] Next-reel check failed:", error instanceof Error ? error.message : error);
+  } finally {
+    checkingNextReels = false;
+  }
+}
+
+void checkNextReels();
+const reelTimer = setInterval(() => void checkNextReels(), 15_000);
 
 // Kick off one sweep shortly after boot, then on a fixed interval.
 setTimeout(() => void poll(), 10_000);
@@ -52,6 +68,7 @@ async function shutdown(signal: string) {
   console.log(`[DM Worker] ${signal} received, closing worker`);
   clearInterval(heartbeatTimer);
   clearInterval(pollTimer);
+  clearInterval(reelTimer);
   await worker.close();
   process.exit(0);
 }

@@ -1,3 +1,4 @@
+import { getInboxMessageText } from "@/lib/instagram/read-inbox";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentWorkspaceId } from "@/lib/auth";
 import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
@@ -55,7 +56,7 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
     const messages: ThreadMessage[] = raw
       .map((m) => ({
         id: m.id,
-        text: m.message ?? "",
+        text: getInboxMessageText(m),
         fromMe: m.from?.id === account.instagramId,
         fromUsername: m.from?.username ?? null,
         createdTime: m.created_time ?? null,

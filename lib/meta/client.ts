@@ -582,6 +582,7 @@ export interface InstagramMessage {
   id: string;
   created_time?: string;
   message?: string;
+  attachments?: { data?: { generic_template?: { title?: string; subtitle?: string } }[] };
   from?: InstagramParticipant;
   to?: { data: InstagramParticipant[] };
 }
@@ -609,7 +610,7 @@ export async function getConversations(
 ): Promise<InstagramConversation[]> {
   const accessToken = tokenOf(auth);
   const fields =
-    "participants,updated_time,messages.limit(1){message,from,created_time}";
+    "participants,updated_time,messages.limit(1){message,from,created_time,attachments}";
   type Page = {
     data?: InstagramConversation[];
     paging?: { next?: string; cursors?: { after?: string } };
@@ -695,7 +696,7 @@ export async function getConversationMessages(
 ): Promise<InstagramMessage[]> {
   const accessToken = tokenOf(auth);
   const url = new URL(`${instagramGraphBase(auth)}/${conversationId}`);
-  url.searchParams.set("fields", "messages{id,created_time,from,to,message}");
+  url.searchParams.set("fields", "messages{id,created_time,from,to,message,attachments}");
   url.searchParams.set("access_token", accessToken);
 
   const response = await fetch(url.toString());

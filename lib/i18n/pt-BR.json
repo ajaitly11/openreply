@@ -1,4 +1,11 @@
 {
+  "Copy the code from your email and enter it in OpenReply.": "Copie o código do seu e-mail e insira-o no OpenReply.",
+  "Email me a sign-in code": "Enviar um código de acesso por e-mail",
+  "A sign-in code was sent to your email.": "Enviamos um código de acesso para seu e-mail.",
+  "Copy the sign-in code from your email, then return here to paste it.": "Copie o código de acesso do seu e-mail e volte aqui para colá-lo.",
+  "Sign-in code": "Código de acesso",
+  "Enter your email and the full code.": "Insira seu e-mail e o código completo.",
+  "Sign in": "Entrar",
   " (capped at {count})": " (máximo de {count})",
   "% CTR": "% CTR",
   "(no text)": "(sem texto)",

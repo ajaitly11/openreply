@@ -1,3 +1,4 @@
+import AuthNavigationForm from "@/components/auth-navigation-form";
 import { EMAIL_PROVIDER_ID, signIn } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n/server";
 import { getCampaignTemplate } from "@/lib/templates/campaign-templates";
@@ -66,12 +67,16 @@ export default async function LoginPage({
     : null;
   const callbackUrl = params.callbackUrl ?? templateCallbackUrl ?? "/dashboard";
 
-  async function sendMagicLink(formData: FormData) {
+  async function sendSignInCode(formData: FormData) {
     "use server";
-    await signIn(EMAIL_PROVIDER_ID, {
+    const destination = await signIn(EMAIL_PROVIDER_ID, {
+      redirect: false,
       email: String(formData.get("email") ?? ""),
       redirectTo: callbackUrl,
     });
+    return new URL(destination).pathname === "/api/auth/verify-request"
+      ? "/verify-request"
+      : destination;
   }
 
   return (
@@ -96,7 +101,7 @@ export default async function LoginPage({
               </h1>
               <p className="body-6">
                 {checkEmail
-                  ? t("We sent you a secure sign-in link. Open it on this device to continue.")
+                  ? t("Copy the code from your email and enter it in OpenReply.")
                   : selectedTemplate
                     ? t("Sign in to use the {name} template.", { name: selectedTemplate.title })
                     : t("Sign in by email, then connect your Instagram professional account.")}
@@ -111,7 +116,7 @@ export default async function LoginPage({
             )}
 
             {!checkEmail && (
-              <form action={sendMagicLink}>
+              <AuthNavigationForm submit={sendSignInCode}>
                 <div className="field">
                   <label htmlFor="email">{t("Work email")}</label>
                   <input
@@ -125,9 +130,9 @@ export default async function LoginPage({
                   />
                 </div>
                 <button type="submit" className="btn btn-primary button-md">
-                  {t("Email me a magic link")}
+                  {t("Email me a sign-in code")}
                 </button>
-              </form>
+              </AuthNavigationForm>
             )}
           </div>
         </div>

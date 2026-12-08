@@ -27,6 +27,7 @@ export const dynamic = "force-dynamic";
 const createAutomationSchema = z
   .object({
     name: z.string().min(1).max(100),
+    editDeskProject: z.string().trim().min(1).max(120).optional(),
     goal: z.string().min(1).max(120).optional().nullable(),
     instagramAccountId: z.string().min(1).optional().nullable(),
     postId: z.string().min(1).optional().nullable(),
@@ -72,7 +73,9 @@ const createAutomationSchema = z
   })
   // A campaign must target a specific post, any post, or the next reel.
   .refine(
-    (d) => d.matchAnyPost || d.pendingNextReel || Boolean(d.postId),
+    (d) => d.editDeskProject
+      ? !d.matchAnyPost && (!d.isActive || d.pendingNextReel || Boolean(d.postId))
+      : d.matchAnyPost || d.pendingNextReel || Boolean(d.postId),
     { message: "Choose which post(s) trigger the campaign", path: ["postId"] }
   )
   // And it must match either specific words or any word.
@@ -90,6 +93,7 @@ const createAutomationSchema = z
   );
 
 const updateAutomationSchema = z.object({
+  expectedUpdatedAt: z.string().datetime().optional(),
   name: z.string().min(1).max(100).optional(),
   goal: z.string().min(1).max(120).optional().nullable(),
   instagramAccountId: z.string().min(1).optional(),
@@ -139,6 +143,15 @@ export async function GET(request: NextRequest) {
       { status: 401 }
     );
   }
+  const campaignId = request.nextUrl.searchParams.get("campaignStatus");
+  if (campaignId) {
+    const data = await prisma.automation.findFirst({
+      where: { id: campaignId, workspaceId },
+      select: { isActive: true, pendingNextReel: true, postId: true, postUrl: true, updatedAt: true },
+    });
+    return NextResponse.json({ success: Boolean(data), data }, { status: data ? 200 : 404 });
+  }
+
   const instagramAccountId =
     request.nextUrl.searchParams.get("instagramAccountId");
   const accountFilter =
@@ -375,11 +388,13 @@ export async function POST(request: NextRequest) {
   const automation = await prisma.automation.create({
     data: {
       name: parsed.data.name,
+      editDeskProject: parsed.data.editDeskProject,
       goal: parsed.data.goal,
       // A next-reel campaign has no post yet; the cron binds it once a reel is posted.
       postId: isSpecificPost ? parsed.data.postId : null,
       postUrl: isSpecificPost ? parsed.data.postUrl : null,
       pendingNextReel,
+      nextReelArmedAt: pendingNextReel && parsed.data.isActive ? new Date() : null,
       matchAnyPost,
       keywords: matchAnyWord ? [] : parsed.data.keywords,
       matchAnyWord,
@@ -426,8 +441,17 @@ export async function POST(request: NextRequest) {
     include: {
       trackedLinks: true,
     },
+  }).catch((error: unknown) => {
+    if (parsed.data.editDeskProject && typeof error === "object" && error && "code" in error && error.code === "P2002") return null;
+    throw error;
   });
 
+  if (!automation) {
+    return NextResponse.json(
+      { success: false, error: "This project already has a campaign, or another project is armed for the next reel on this account." },
+      { status: 409 },
+    );
+  }
   return NextResponse.json(
     { success: true, data: automation },
     { status: 201 }
@@ -486,11 +510,31 @@ export async function PATCH(request: NextRequest) {
   }
 
   const {
+    expectedUpdatedAt,
     trackedDestinationUrl,
     secondaryDestinationUrl,
     secondaryButtonLabel,
     ...automationData
   } = parsed.data;
+
+  if (expectedUpdatedAt && new Date(expectedUpdatedAt).getTime() !== existing.updatedAt.getTime()) {
+    return NextResponse.json(
+      { success: false, error: "This campaign changed since you opened it. Reload the setup to see the current reel." },
+      { status: 409 },
+    );
+  }
+
+  if (existing.editDeskProject) {
+    const pending = automationData.pendingNextReel ?? existing.pendingNextReel;
+    const targetPost = automationData.postId !== undefined ? automationData.postId : existing.postId;
+    const active = automationData.isActive ?? existing.isActive;
+    if (automationData.matchAnyPost || (active && !pending && !targetPost)) {
+      return NextResponse.json(
+        { success: false, error: "Choose the project's published Instagram reel before going live." },
+        { status: 400 },
+      );
+    }
+  }
 
   // Moving a campaign to another account: it must be one of this workspace's.
   if (
@@ -546,9 +590,18 @@ export async function PATCH(request: NextRequest) {
   // first locks its row, which makes a second save of the same campaign wait
   // for this one before it reads the links.
   const updated = await prisma.$transaction(async (tx) => {
+    const nextIsActive = automationData.isActive ?? existing.isActive;
+    const nextIsPending = automationData.pendingNextReel ?? existing.pendingNextReel;
+    const newlyArmed = nextIsActive && nextIsPending && (
+      !existing.pendingNextReel || !existing.isActive ||
+      (automationData.instagramAccountId !== undefined && automationData.instagramAccountId !== existing.instagramAccountId)
+    );
     const campaign = await tx.automation.update({
-      where: { id: automationId },
-      data: automationData,
+      where: { id: automationId, updatedAt: existing.updatedAt },
+      data: {
+        ...automationData,
+        nextReelArmedAt: newlyArmed ? new Date() : nextIsActive && nextIsPending ? undefined : null,
+      },
     });
 
     await syncCampaignLinks(tx, {
@@ -560,8 +613,18 @@ export async function PATCH(request: NextRequest) {
     });
 
     return campaign;
+  }).catch((error: unknown) => {
+    if (typeof error === "object" && error && "code" in error &&
+      (error.code === "P2025" || error.code === "P2002")) return null;
+    throw error;
   });
 
+  if (!updated) {
+    return NextResponse.json({
+      success: false,
+      error: "The campaign changed while saving, or another project is already armed for the next reel. Reopen the campaign and try again.",
+    }, { status: 409 });
+  }
   return NextResponse.json({ success: true, data: updated });
 }
 

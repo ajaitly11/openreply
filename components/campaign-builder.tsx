@@ -19,6 +19,7 @@ import AccountSelect, { type AccountOption } from "@/components/account-select";
 import PostPicker from "@/components/post-picker";
 import CampaignPreview, { type PreviewTab } from "@/components/campaign-preview";
 import { readCache, writeCache } from "@/lib/client-cache";
+import { normalizeEmoji } from "@/lib/utils/keyword-matcher";
 import {
   IMPORT_QUEUE_KEY,
   IMPORT_ACCOUNT_KEY,
@@ -28,8 +29,17 @@ import {
 type TriggerScope = "specific" | "any" | "next";
 type MatchMode = "specific" | "any";
 
+const emojiKeywords = [
+  { value: "🙌", label: "Raised hands" },
+  { value: "🙏", label: "Folded hands" },
+  { value: "🔥", label: "Fire" },
+  { value: "🔗", label: "Link" },
+] as const;
+
 interface LoadedCampaign {
   id: string;
+  editDeskProject?: string | null;
+  updatedAt: string;
   name: string;
   postId: string | null;
   postUrl: string | null;
@@ -61,6 +71,7 @@ interface LoadedCampaign {
 interface CampaignBuilderProps {
   mode: "new" | "edit";
   campaignId?: string;
+  projectName?: string;
 }
 
 function Section({
@@ -131,7 +142,7 @@ function Toggle({
   );
 }
 
-export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderProps) {
+export default function CampaignBuilder({ mode, campaignId, projectName }: CampaignBuilderProps) {
   const { t } = useI18n();
   const router = useRouter();
 
@@ -140,14 +151,19 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [name, setName] = useState("");
+  const [name, setName] = useState(projectName ?? "");
+  const [editDeskProject, setEditDeskProject] = useState(projectName ?? null);
+  const [savedUpdatedAt, setSavedUpdatedAt] = useState<string>();
+  const [savedPendingNextReel, setSavedPendingNextReel] = useState(false);
+  const [conflict, setConflict] = useState(false);
   const [accounts, setAccounts] = useState<AccountOption[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState("");
 
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [isActive, setIsActive] = useState(true);
 
-  const [triggerScope, setTriggerScope] = useState<TriggerScope>("specific");
+  const [triggerScope, setTriggerScope] = useState<TriggerScope>(projectName ? "next" : "specific");
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [postId, setPostId] = useState<string | null>(null);
   const [postUrl, setPostUrl] = useState<string | null>(null);
   const [postThumb, setPostThumb] = useState<string | null>(null);
@@ -191,6 +207,30 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
   // of returning to the campaigns list.
   const [importQueue, setImportQueue] = useState<ImportRow[] | null>(null);
   const [importTotal, setImportTotal] = useState(0);
+
+  useEffect(() => {
+    if (!editDeskProject || !campaignId || !savedPendingNextReel || !isActive || saving) return;
+    const controller = new AbortController();
+    const timer = window.setInterval(async () => {
+      try {
+        const response = await fetch(`/api/automations?campaignStatus=${encodeURIComponent(campaignId)}`, { signal: controller.signal });
+        if (!response.ok) return;
+        const { data } = await response.json();
+        if (controller.signal.aborted || data.pendingNextReel || !data.postId) return;
+        setSavedPendingNextReel(false);
+        setSavedUpdatedAt(data.updatedAt);
+        setTriggerScope("specific");
+        setPostId(data.postId);
+        setPostUrl(data.postUrl);
+      } catch {
+        // The next status check can recover from a transient network error.
+      }
+    }, 15_000);
+    return () => {
+      window.clearInterval(timer);
+      controller.abort();
+    };
+  }, [campaignId, editDeskProject, isActive, savedPendingNextReel, saving]);
 
   const keywords = useMemo(
     () =>
@@ -254,6 +294,9 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
         const c = (payload.data as LoadedCampaign[]).find((x) => x.id === campaignId);
         if (!c) return setNotFound(true);
         setName(c.name);
+        setEditDeskProject(c.editDeskProject ?? null);
+        setSavedUpdatedAt(c.updatedAt);
+        setSavedPendingNextReel(c.pendingNextReel);
         setSelectedAccountId(c.instagramAccountId);
         setTriggerScope(
           c.matchAnyPost ? "any" : c.pendingNextReel ? "next" : "specific"
@@ -390,9 +433,10 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
 
   async function handleSubmit(activeValue: boolean) {
     setError(null);
+    setConflict(false);
 
     if (!selectedAccountId) return setError(t("Connect an Instagram account first."));
-    if (triggerScope === "specific" && !postId)
+    if (triggerScope === "specific" && !postId && (!editDeskProject || activeValue))
       return setError(t("Pick a post or reel to trigger the campaign."));
     if (matchMode === "specific" && keywords.length === 0)
       return setError(t("Add at least one keyword, or switch to any word."));
@@ -403,6 +447,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
     setSaving(true);
 
     const payload = {
+      ...(mode === "new" && projectName ? { editDeskProject: projectName } : {}),
       name: name.trim() || `Campaign for @${username}`,
       instagramAccountId: selectedAccountId,
       postId: triggerScope === "specific" ? postId : null,
@@ -447,7 +492,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
           : await fetch(`/api/automations?id=${campaignId}`, {
               method: "PATCH",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
+              body: JSON.stringify(editDeskProject ? { ...payload, expectedUpdatedAt: savedUpdatedAt } : payload),
             });
       const data = await res.json();
       if (data.success) {
@@ -486,9 +531,17 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
         }
         // refresh() busts the router cache so the list reflects the save
         // instead of landing on a stale (empty) campaigns page.
-        router.push("/campaigns");
-        router.refresh();
+        if (editDeskProject) {
+          setIsActive(data.data.isActive);
+          setSavedPendingNextReel(data.data.pendingNextReel);
+          setSavedUpdatedAt(data.data.updatedAt);
+          if (mode === "new") router.replace(`/campaigns/${data.data.id}/edit`);
+        } else {
+          router.push("/campaigns");
+          router.refresh();
+        }
       } else {
+        setConflict(res.status === 409);
         // Surface the specific field that failed validation instead of a
         // generic "Invalid input".
         const fieldErrors = data.details?.fieldErrors as
@@ -556,8 +609,131 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
     );
   }
 
+  const compactField = "w-full rounded-xl border border-border bg-background px-3 py-2.5 text-base";
+  const setupType = openingDmEnabled
+    ? requireFollow ? "button-follow" : "button"
+    : requireFollow ? "follow" : "direct";
+
+  function applySetupType(type: string) {
+    const withButton = type === "button" || type === "button-follow";
+    const withFollow = type === "follow" || type === "button-follow";
+    setOpeningDmEnabled(withButton);
+    setRequireFollow(withFollow);
+    if (withButton) {
+      setOpeningDmMessage((message) => message.trim() ? message : "Thanks for commenting! Tap below and I’ll send it over.");
+      setOpeningDmButtonLabel((label) => label.trim() ? label : "Send it");
+    }
+    if (withFollow) {
+      setFollowPromptMessage((message) => message.trim() ? message : "Follow my account, then tap below and I’ll send it over.");
+      setFollowPromptButtonLabel((label) => label.trim() ? label : "I’m following");
+    }
+  }
+
+  function toggleEmojiKeyword(emoji: string) {
+    setMatchMode("specific");
+    setKeywordText((current) => {
+      const items = current.split(",").map((item) => item.trim()).filter(Boolean);
+      const matches = (item: string) => normalizeEmoji(item) === emoji;
+      if (items.some(matches)) return items.filter((item) => !matches(item)).join(", ");
+      return items.length < 10 ? [...items, emoji].join(", ") : current;
+    });
+  }
+
+  const awaitingReel = isActive && savedPendingNextReel && mode === "edit";
+
   return (
-    <div className="space-y-6">
+    <div className={editDeskProject ? "desk-project-setup mx-auto max-w-3xl space-y-4" : "space-y-6"}>
+      {editDeskProject && (
+        <section className="space-y-4 rounded-3xl border border-border bg-white p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xl font-bold tracking-tight">Comment-to-DM</h2>
+            <span className="rounded-full bg-surface px-3 py-1 text-xs font-semibold text-muted">
+              {awaitingReel ? "Waiting for next reel" : mode === "new" ? "New setup" : isActive ? "Active" : "Draft / paused"}
+            </span>
+          </div>
+          {error && <p role="alert" className="text-sm text-error">{error}</p>}
+          {conflict && (
+            <button type="button" className="min-h-11 text-sm font-semibold text-accent" onClick={() => window.location.reload()}>
+              Reload setup
+            </button>
+          )}
+          {accounts.length > 1 && !showAdvanced && (
+            <AccountSelect
+              accounts={accounts}
+              value={selectedAccountId}
+              onChange={(id) => { setSelectedAccountId(id); setPostId(null); setPostUrl(null); setPostThumb(null); }}
+              includeAll={false}
+              label={t("Instagram account")}
+            />
+          )}
+          {!showAdvanced && (
+            <>
+              <label className="block space-y-1.5 text-sm font-semibold">
+                <span>Trigger</span>
+                <select className={compactField} value={triggerScope} onChange={(e) => setTriggerScope(e.target.value === "next" ? "next" : "specific")}>
+                  <option value="next">Next published reel</option>
+                  <option value="specific">Choose a published post or reel</option>
+                </select>
+              </label>
+              {triggerScope === "next" ? (
+                <p className="text-sm text-muted">Arm before publishing. The first reel published on this account after arming will be linked automatically.</p>
+              ) : (
+                <PostPicker selectedPostId={postId} instagramAccountId={selectedAccountId} usedPostIds={usedPosts} onSelect={handlePostSelect} />
+              )}
+              <label className="block space-y-1.5 text-sm font-semibold">
+                <span>Comment keyword</span>
+                <input className={compactField} value={matchMode === "any" ? "" : keywordText} placeholder={matchMode === "any" ? "Any word" : "e.g. GUIDE"} onChange={(e) => { setMatchMode("specific"); setKeywordText(e.target.value); }} />
+              </label>
+              <div role="group" aria-label="Emoji keywords" className="flex flex-wrap gap-2">
+                {emojiKeywords.map(({ value, label }) => {
+                  const selected = matchMode === "specific" && keywords.some((keyword) => normalizeEmoji(keyword) === value);
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-label={label}
+                      aria-pressed={selected}
+                      disabled={!selected && keywords.length >= 10}
+                      className="min-h-11 min-w-11 rounded-xl border border-border bg-background text-xl aria-pressed:border-accent aria-pressed:bg-accent/10 disabled:opacity-50"
+                      onClick={() => toggleEmojiKeyword(value)}
+                    >
+                      {value}
+                    </button>
+                  );
+                })}
+              </div>
+              <label className="block space-y-1.5 text-sm font-semibold">
+                <span>Automation type</span>
+                <select className={compactField} value={setupType} onChange={(e) => applySetupType(e.target.value)}>
+                  <option value="direct">Send DM right away</option>
+                  <option value="follow">Ask for a follow first</option>
+                  <option value="button">Send after a button tap</option>
+                  <option value="button-follow">Button tap, then ask for a follow</option>
+                </select>
+              </label>
+              <label className="block space-y-1.5 text-sm font-semibold">
+                <span>DM reply</span>
+                <textarea className={compactField} value={dmMessage} rows={3} maxLength={1000} onChange={(e) => setDmMessage(e.target.value)} />
+              </label>
+              <label className="block space-y-1.5 text-sm font-semibold">
+                <span>Link <span className="font-normal text-muted">(optional)</span></span>
+                <input className={compactField} type="url" inputMode="url" value={trackedDestinationUrl} placeholder="https://" onChange={(e) => { setLinkOpen(Boolean(e.target.value)); setTrackedDestinationUrl(e.target.value); }} />
+              </label>
+            </>
+          )}
+          <button type="button" aria-expanded={showAdvanced} className="min-h-11 text-sm font-semibold text-muted" onClick={() => setShowAdvanced(!showAdvanced)}>
+            {showAdvanced ? "Hide advanced settings" : "Advanced settings"}
+          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" disabled={saving} onClick={() => handleSubmit(true)} className="min-h-11 rounded-xl bg-accent px-4 text-sm font-semibold text-white disabled:opacity-50">
+              {saving ? t("Saving…") : awaitingReel ? "Save changes" : triggerScope === "next" ? "Arm for next reel" : isActive && mode === "edit" ? "Save changes" : t("Go Live")}
+            </button>
+            <button type="button" disabled={saving} onClick={() => handleSubmit(false)} className="min-h-11 rounded-xl border border-border px-4 text-sm font-semibold disabled:opacity-50">
+              {mode === "edit" && isActive ? "Pause" : "Save draft"}
+            </button>
+          </div>
+        </section>
+      )}
       {importQueue && (
         <div className="rounded border border-accent/30 bg-accent/5 px-4 py-3 text-sm">
           <span className="font-medium text-foreground">
@@ -570,7 +746,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
       )}
 
       {/* Top bar */}
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+      {!editDeskProject && <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <div className="flex min-w-0 items-center gap-3">
           {mode === "edit" ? (
             <>
@@ -622,21 +798,23 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
             ))}
           <button
             type="button"
-            onClick={() => handleSubmit(mode === "new" ? true : isActive)}
+            onClick={() => handleSubmit(mode === "new" ? !editDeskProject : isActive)}
             disabled={saving}
             className="rounded-lg bg-accent px-5 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            {saving ? t("Saving…") : mode === "new" ? t("Go Live") : t("Save changes")}
+            {saving ? t("Saving…") : mode === "new" ? editDeskProject ? "Save draft" : t("Go Live") : t("Save changes")}
           </button>
         </div>
       </div>
 
+      }
+
       {/* min-w-0 on the cells: a grid item defaults to min-width:auto, so a
           long string widens the whole page instead of wrapping. */}
-      <div className="grid gap-6 lg:grid-cols-[300px_1fr] lg:gap-8">
+      <div className={editDeskProject && !showAdvanced ? "hidden" : "grid gap-6 lg:grid-cols-[300px_1fr] lg:gap-8"}>
       {/* Left: controls */}
       <div className="space-y-8 min-w-0">
-        {error && (
+        {error && !editDeskProject && (
           <div className="rounded border border-error/20 bg-error/10 p-3 text-sm text-error">
             {error}
           </div>
@@ -689,17 +867,19 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
               />
             </div>
           )}
+          {!editDeskProject && <>
           <Radio
             checked={triggerScope === "any"}
             onSelect={() => setTriggerScope("any")}
           >
             {t("any post or reel")}
           </Radio>
+          </>}
           <Radio
             checked={triggerScope === "next"}
             onSelect={() => setTriggerScope("next")}
           >
-            {t("next post or reel")}
+            {editDeskProject ? "Next published reel" : t("next post or reel")}
           </Radio>
         </Section>
 

@@ -1,4 +1,11 @@
 {
+  "Copy the code from your email and enter it in OpenReply.": "Скопируйте код из письма и введите его в OpenReply.",
+  "Email me a sign-in code": "Прислать код для входа",
+  "A sign-in code was sent to your email.": "Мы отправили код для входа на вашу почту.",
+  "Copy the sign-in code from your email, then return here to paste it.": "Скопируйте код из письма и вернитесь сюда, чтобы вставить его.",
+  "Sign-in code": "Код для входа",
+  "Enter your email and the full code.": "Введите адрес электронной почты и полный код.",
+  "Sign in": "Войти",
   " (capped at {count})": " (не больше {count})",
   "% CTR": "% CTR",
   "(no text)": "(без текста)",

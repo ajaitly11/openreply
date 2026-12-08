@@ -290,6 +290,9 @@ export default function CampaignsPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
+          <Link href="/logs" className="rounded border border-border px-4 py-2 text-sm font-medium text-muted hover:text-foreground">
+            {t("DM Logs")}
+          </Link>
           {accounts.length > 1 && (
             <AccountSelect
               accounts={accounts}

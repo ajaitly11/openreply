@@ -106,3 +106,19 @@ select:focus-visible {
   font-display: swap;
 }
 .zernio-sponsor { font-family: 'Zernio Geist', sans-serif; }
+
+/* Match the Edit Desk shell when OpenReply runs inside its workspace. */
+.desk-embedded {
+  --color-background: #fafafa;
+  --color-foreground: #0a0a0b;
+  --color-surface: #f4f4f5;
+  --color-surface-hover: #ededf0;
+  --color-border: #e4e4e7;
+  --color-muted: #52525b;
+  --color-accent: #c2383a;
+  --color-accent-hover: #a92e31;
+}
+.desk-embedded:has(.desk-project-setup) aside,
+.desk-embedded:has(.desk-project-setup) header {
+  display: none;
+}

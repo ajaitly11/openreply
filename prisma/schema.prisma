@@ -193,11 +193,13 @@ model Automation {
   workspaceId        String
   instagramAccountId String
 
+  editDeskProject String?
   name           String
   goal           String?
   postId         String?
   postUrl        String?
   pendingNextReel Boolean @default(false)
+  nextReelArmedAt DateTime?
   matchAnyPost   Boolean @default(false)
   keywords       String[]
   matchAnyWord   Boolean @default(false)
@@ -237,6 +239,7 @@ model Automation {
 
   @@index([workspaceId])
   @@index([instagramAccountId])
+  @@unique([workspaceId, editDeskProject])
   @@index([postId])
 }
 

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { reconcileComments } from "@/lib/polling/comment-reconciler";
 import { attachPendingNextReels } from "@/lib/automation/attach-next-reel";
 
 /**
@@ -6,7 +7,7 @@ import { attachPendingNextReels } from "@/lib/automation/attach-next-reel";
  *
  * Instagram sends no webhook when a new media is published, so we poll: for
  * every campaign awaiting the creator's next reel, find the earliest reel that
- * was posted after the campaign was created and attach the campaign to it.
+ * was posted after the campaign was armed and attach the campaign to it.
  * Runs on a schedule (see vercel.json) — the campaign goes live within one
  * cron interval of the reel being posted.
  */
@@ -23,6 +24,7 @@ export async function GET(request: NextRequest) {
   }
 
   const result = await attachPendingNextReels();
+  if (result.bound) await reconcileComments(result.boundIds);
 
   return NextResponse.json({
     success: true,

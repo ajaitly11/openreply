@@ -13,6 +13,7 @@ function isReel(media: InstagramMedia): boolean {
 export type AttachNextReelResult = {
   checked: number;
   bound: number;
+  boundIds: string[];
   failedAccounts: number;
 };
 
@@ -23,7 +24,7 @@ export type AttachNextReelResult = {
  */
 export async function attachPendingNextReels(): Promise<AttachNextReelResult> {
   const pending = await prisma.automation.findMany({
-    where: { pendingNextReel: true },
+    where: { pendingNextReel: true, isActive: true },
     include: { instagramAccount: true },
   });
 
@@ -47,7 +48,7 @@ export async function attachPendingNextReels(): Promise<AttachNextReelResult> {
   }
 
   let checked = 0;
-  let bound = 0;
+  const boundIds: string[] = [];
   const failures: string[] = [];
 
   for (const { account, automations } of byAccount.values()) {
@@ -70,23 +71,29 @@ export async function attachPendingNextReels(): Promise<AttachNextReelResult> {
     }
 
     for (const automation of automations) {
-      // The "next" reel = the earliest one posted after the campaign was created.
+      // The "next" reel = the earliest one posted after the campaign was armed.
       const nextReel = reels.find(
-        (reel) => new Date(reel.timestamp) > automation.createdAt
+        (reel) => new Date(reel.timestamp) >= (automation.nextReelArmedAt ?? automation.createdAt)
       );
       if (!nextReel) continue;
 
-      await prisma.automation.update({
-        where: { id: automation.id },
+      const result = await prisma.automation.updateMany({
+        where: {
+          id: automation.id,
+          updatedAt: automation.updatedAt,
+          pendingNextReel: true,
+          isActive: true,
+        },
         data: {
           postId: nextReel.id,
           postUrl: nextReel.permalink ?? null,
           pendingNextReel: false,
+          nextReelArmedAt: null,
         },
       });
-      bound += 1;
+      if (result.count) boundIds.push(automation.id);
     }
   }
 
-  return { checked, bound, failedAccounts: failures.length };
+  return { checked, bound: boundIds.length, boundIds, failedAccounts: failures.length };
 }
